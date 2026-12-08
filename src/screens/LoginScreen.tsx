@@ -1,5 +1,14 @@
+
 import React, { useState } from 'react';
-import { signInWithEmailAndPassword } from 'firebase/auth';
+import {
+  GoogleSignin,
+} from '@react-native-google-signin/google-signin';
+import {
+  GoogleAuthProvider,
+  signInWithCredential,
+  signInWithEmailAndPassword,
+} from 'firebase/auth';
+
 import { FIREBASE_AUTH } from '../../FirebaseConfig';
 import {
   AuthFooterLink,
@@ -14,47 +23,116 @@ import {
   isValidEmail,
 } from '../utils/firebaseAuthErrors';
 
+// Konfigurasi Google Sign-In menggunakan Web Client ID Firebase.
+GoogleSignin.configure({
+  webClientId:
+    '25134394349-f761sjhh9sqfq6iaqv651nvagsngnv8.apps.googleusercontent.com',
+});
+
+type SubmittingMethod = 'email' | 'google' | null;
+
 /**
- * Halaman Login menggunakan Firebase Authentication (Email & Password).
+ * Halaman Login menggunakan Firebase Authentication
+ * melalui Email/Password maupun Google.
  */
 export function LoginScreen({ navigation }: LoginScreenProps) {
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
-  const [isSubmitting, setIsSubmitting] = useState(false);
+  const [submittingMethod, setSubmittingMethod] =
+    useState<SubmittingMethod>(null);
+
+  const isSubmitting = submittingMethod !== null;
 
   const validateInputs = (): string | null => {
     const trimmedEmail = email.trim();
+
     if (!trimmedEmail) {
       return 'Email wajib diisi.';
     }
+
     if (!isValidEmail(trimmedEmail)) {
       return 'Masukkan alamat email yang valid.';
     }
+
     if (!password) {
       return 'Password wajib diisi.';
     }
+
     return null;
   };
 
+  // Login menggunakan Email dan Password.
   const handleLogin = async () => {
     const validationError = validateInputs();
+
     if (validationError) {
       setErrorMessage(validationError);
       return;
     }
 
     setErrorMessage(null);
-    setIsSubmitting(true);
+    setSubmittingMethod('email');
 
     try {
-      await signInWithEmailAndPassword(FIREBASE_AUTH, email.trim(), password);
+      await signInWithEmailAndPassword(
+        FIREBASE_AUTH,
+        email.trim(),
+        password,
+      );
     } catch (error) {
       setErrorMessage(
-        getFirebaseAuthErrorMessage(error, 'Gagal login. Silakan coba lagi.')
+        getFirebaseAuthErrorMessage(
+          error,
+          'Gagal login. Silakan coba lagi.',
+        ),
       );
     } finally {
-      setIsSubmitting(false);
+      setSubmittingMethod(null);
+    }
+  };
+
+  // Login menggunakan akun Google dan Firebase Authentication.
+  const handleGoogleLogin = async () => {
+    setErrorMessage(null);
+    setSubmittingMethod('google');
+
+    try {
+      await GoogleSignin.hasPlayServices({
+        showPlayServicesUpdateDialog: true,
+      });
+
+      const response = await GoogleSignin.signIn();
+
+      // Pengguna membatalkan proses login.
+      if (response.type === 'cancelled') {
+        return;
+      }
+
+      const idToken = response.data.idToken;
+
+      if (!idToken) {
+        throw new Error(
+          'Google tidak memberikan ID Token. Silakan coba lagi.',
+        );
+      }
+
+      const googleCredential =
+        GoogleAuthProvider.credential(idToken);
+
+      await signInWithCredential(
+        FIREBASE_AUTH,
+        googleCredential,
+      );
+    } catch (error) {
+      setErrorMessage(
+        getFirebaseAuthErrorMessage(
+          error,
+          'Gagal masuk menggunakan Google. Silakan coba lagi.',
+        ),
+      );
+    } finally {
+      setSubmittingMethod(null);
     }
   };
 
@@ -80,7 +158,10 @@ export function LoginScreen({ navigation }: LoginScreenProps) {
         textContentType="emailAddress"
         returnKeyType="next"
         editable={!isSubmitting}
-        hasError={Boolean(errorMessage) && (!email.trim() || !isValidEmail(email))}
+        hasError={
+          Boolean(errorMessage) &&
+          (!email.trim() || !isValidEmail(email))
+        }
       />
 
       <AuthFormField
@@ -103,8 +184,17 @@ export function LoginScreen({ navigation }: LoginScreenProps) {
 
       <PrimaryButton
         label="Masuk"
-        loading={isSubmitting}
+        loading={submittingMethod === 'email'}
+        disabled={submittingMethod === 'google'}
         onPress={handleLogin}
+      />
+
+      <PrimaryButton
+        label="G  Lanjutkan dengan Google"
+        variant="secondary"
+        loading={submittingMethod === 'google'}
+        disabled={submittingMethod === 'email'}
+        onPress={handleGoogleLogin}
       />
 
       <AuthFooterLink
